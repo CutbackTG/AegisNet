@@ -6,6 +6,27 @@ serves the scoring API and a live dashboard. The dashboard shows recent flows,
 anomaly scores, and heuristic alerts when a rule matches. An anomaly score is
 a signal for an analyst to investigate.
 
+## Windows installer
+
+The [Windows installer workflow](https://github.com/CutbackTG/AegisNet/actions/workflows/windows-installer.yml)
+builds `AegisNet-Setup-x64.exe`. Download the `AegisNet-Windows-x64`
+artifact from a successful run, extract the ZIP and run the installer.
+Installation is per user. The bundle includes Python, CPU inference, the
+dashboard and a demo model trained on the sample data.
+
+Open **AegisNet** from the Start menu to start the local server and
+connection-table collector. The dashboard opens in your default browser.
+Press Ctrl+C in the AegisNet console to stop both processes. Uninstall
+AegisNet through **Settings → Apps → Installed apps**.
+
+For optional packet capture, install Npcap and run the following in
+PowerShell while the local server is running:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\AegisNet\AegisNet.exe" --packet-capture --list-interfaces
+& "$env:LOCALAPPDATA\Programs\AegisNet\AegisNet.exe" --packet-capture --interface "INTERFACE_NAME"
+```
+
 ## Quick start
 
 Run these commands from the repository root.

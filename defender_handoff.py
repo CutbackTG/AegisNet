@@ -3,6 +3,7 @@
 import ipaddress
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -45,7 +46,7 @@ def resolve_executable(flow: dict) -> dict:
         raise HandoffError("Could not verify the local executable for this alert.") from exc
 
 
-def _audit(alert_id: str, target: dict, status: str) -> None:
+def _audit(alert_id: str, target: dict, status: str, **diagnostics) -> None:
     directory = Path(os.environ["LOCALAPPDATA"]) / "AegisNet"
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / "defender-audit.jsonl").open("a", encoding="utf-8") as log:
@@ -54,6 +55,7 @@ def _audit(alert_id: str, target: dict, status: str) -> None:
             "alert_id": alert_id,
             **target,
             "status": status,
+            **diagnostics,
         }) + "\n")
 
 
@@ -71,16 +73,32 @@ def scan_executable(alert_id: str, target: dict) -> None:
                  "Start-MpScan -ScanType CustomScan -ScanPath $env:AEGISNET_SCAN_PATH"],
                 env={**os.environ, "AEGISNET_SCAN_PATH": target["path"]},
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 check=True,
                 timeout=120,
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
-        except (OSError, subprocess.SubprocessError) as exc:
-            _audit(alert_id, target, "unconfirmed")
+        except subprocess.TimeoutExpired as exc:
+            _audit(alert_id, target, "unconfirmed", reason="timeout")
             raise HandoffError(
-                "Defender did not confirm the scan. Check Windows Security and your permissions."
+                "The scan command timed out. Check Windows Security for scan activity."
             ) from exc
+        except subprocess.CalledProcessError as exc:
+            error = (exc.stderr or b"").decode("utf-8", errors="replace").strip()
+            code = re.search(r"0x[0-9a-fA-F]{8}\b", error)
+            _audit(alert_id, target, "unconfirmed", reason="defender_error",
+                   exit_code=exc.returncode, error=error[:2048])
+            if code and code.group().lower() == "0x80070005":
+                message = "Windows denied the scan request (0x80070005). Try scanning the file from Windows Security."
+            elif code:
+                message = f"Defender rejected the scan ({code.group()}). Details are in the AegisNet audit log."
+            else:
+                message = "Defender rejected the scan. Details are in the AegisNet audit log."
+            raise HandoffError(message) from exc
+        except OSError as exc:
+            _audit(alert_id, target, "unconfirmed", reason="powershell_launch_failed",
+                   error=str(exc)[:2048])
+            raise HandoffError("AegisNet could not launch Windows PowerShell.") from exc
         _audit(alert_id, target, "command_completed")
 
 

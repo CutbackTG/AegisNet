@@ -82,3 +82,38 @@ def scan_executable(alert_id: str, target: dict) -> None:
                 "Defender did not confirm the scan. Check Windows Security and your permissions."
             ) from exc
         _audit(alert_id, target, "command_completed")
+
+
+def recent_scan_events() -> list[dict]:
+    """Read a bounded tail of the local scan audit for the dashboard."""
+    if sys.platform != "win32":
+        return []
+    directory = Path(os.environ["LOCALAPPDATA"]) / "AegisNet"
+    try:
+        with (directory / "defender-audit.jsonl").open("rb") as log:
+            offset = max(0, log.seek(0, os.SEEK_END) - 64 * 1024)
+            log.seek(offset)
+            if offset:
+                log.readline()
+            lines = log.read(64 * 1024).splitlines()
+    except FileNotFoundError:
+        return []
+
+    events = []
+    for line in reversed(lines):
+        try:
+            entry = json.loads(line)
+        except (UnicodeError, ValueError):
+            continue
+        if isinstance(entry, dict) and all(
+            isinstance(entry.get(key), str)
+            for key in ("path", "timestamp", "status")
+        ):
+            events.append({
+                "file": Path(entry["path"]).name,
+                "timestamp": entry["timestamp"],
+                "status": entry["status"],
+            })
+        if len(events) == 8:
+            break
+    return events

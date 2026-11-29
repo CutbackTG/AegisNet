@@ -22,8 +22,8 @@ An unusual score is a lead for investigation. Real-world detection accuracy and 
 ## Windows installer
 
 The [Windows installer workflow](https://github.com/CutbackTG/AegisNet/actions/workflows/windows-installer.yml)
-builds `AegisNet-Update-0.1.1-x64.exe`. Download the
-`AegisNet-Update-0.1.1-Windows-x64` artifact from a successful run and extract
+builds `AegisNet-Update-0.1.2-x64.exe`. Download the
+`AegisNet-Update-0.1.2-Windows-x64` artifact from a successful run and extract
 the ZIP. If AegisNet is running, press Ctrl+C in its console before running
 the update. Setup reuses the existing installation directory and Start menu
 shortcut. The same installer can also perform a fresh installation.
@@ -108,6 +108,10 @@ Running `python pcap_agent.py` without arguments lists interfaces and prompts fo
 one. Replace `INTERFACE_NAME` with the name shown for your adapter.
 
 ## Microsoft Defender handoff
+
+Version 0.1.2 adds a status wheel and recent scan activity above the live feed.
+The wheel reflects AegisNet's local audit log. A finished scan command directs
+you to Windows Security for Defender's findings. Scans require confirmation.
 
 On Windows, eligible TCP alerts show **Review scan** in the loopback dashboard.
 AegisNet matches the alert against a live local connection and asks Windows for

@@ -20,6 +20,20 @@
         </header>
 
         <main class="main">
+            <section class="card defender-panel" aria-label="Microsoft Defender">
+                <div class="defender-overview">
+                    <div class="card-title">Microsoft Defender</div>
+                    <div class="defender-wheel" id="defender-wheel">
+                        <span id="defender-state" role="status">Checking scan history</span>
+                    </div>
+                    <p id="defender-detail" class="card-subtitle"></p>
+                    <p class="card-subtitle">Manual scans · Review an eligible alert below</p>
+                </div>
+                <div class="defender-history">
+                    <div class="card-title">Recent scan activity</div>
+                    <ul id="defender-history"><li>Loading scan history</li></ul>
+                </div>
+            </section>
             <div class="grid">
                 <!-- Left: input panel -->
                 <section class="card">
@@ -434,6 +448,62 @@
                     button.disabled = false;
                 }
             });
+
+            const wheel = document.getElementById("defender-wheel");
+            const scanState = document.getElementById("defender-state");
+            const scanDetail = document.getElementById("defender-detail");
+            const scanHistory = document.getElementById("defender-history");
+            const statusLabels = new Map([
+                ["requested", "Scan requested"],
+                ["command_completed", "Command finished"],
+                ["unconfirmed", "Outcome unconfirmed"],
+            ]);
+
+            function eventStatus(entry) {
+                if (entry.status === "requested" && Date.now() - Date.parse(entry.timestamp) > 125000) {
+                    return "Outcome unconfirmed";
+                }
+                return statusLabels.get(entry.status) || "Outcome unconfirmed";
+            }
+
+            async function refreshDefender() {
+                try {
+                    const response = await fetch("/defender/status", { cache: "no-store" });
+                    if (!response.ok) throw new Error();
+                    const data = await response.json();
+                    const latestScan = data.events[0];
+                    const label = latestScan ? eventStatus(latestScan) :
+                        (data.windows ? "No scans requested" : "Windows only");
+                    wheel.dataset.state = label === "Scan requested" ? "pending" :
+                        (label === "Outcome unconfirmed" ? "uncertain" : "idle");
+                    scanState.textContent = label;
+                    scanDetail.textContent = latestScan ?
+                        latestScan.file + " · " + new Date(latestScan.timestamp).toLocaleString() : "";
+                    if (latestScan && latestScan.status === "command_completed") {
+                        scanDetail.textContent += " · See Windows Security for findings";
+                    }
+                    scanHistory.replaceChildren();
+                    for (const entry of data.events) {
+                        const row = document.createElement("li");
+                        row.textContent = entry.file + " · " + eventStatus(entry) +
+                            " · " + new Date(entry.timestamp).toLocaleString();
+                        scanHistory.append(row);
+                    }
+                    if (!latestScan) {
+                        const row = document.createElement("li");
+                        row.textContent = "No AegisNet scan activity recorded.";
+                        scanHistory.append(row);
+                    }
+                } catch {
+                    wheel.dataset.state = "uncertain";
+                    scanState.textContent = "History unavailable";
+                    scanDetail.textContent = "";
+                } finally {
+                    window.setTimeout(refreshDefender, 3000);
+                }
+            }
+
+            refreshDefender();
 
             const es = new EventSource("/live");
 

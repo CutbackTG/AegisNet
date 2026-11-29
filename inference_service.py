@@ -14,7 +14,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, ValidationError
 
 from anomaly_scorer import AnomalyScorer
-from defender_handoff import HandoffError, resolve_executable, scan_executable
+from defender_handoff import HandoffError, recent_scan_events, resolve_executable, scan_executable
 from request_limits import RequestLimits
 from schemas import FlowBatch, FlowFeatures, IngestEvent
 from threat_classifier import ThreatClassifier
@@ -293,3 +293,21 @@ def defender(request: Request, alert_id: str, confirmation: ScanTarget | None = 
     except OSError as exc:
         raise HTTPException(500, "Could not write the Defender audit record.") from exc
     return {"message": "Defender scan command completed. Check Windows Security for findings."}
+
+
+@app.get("/defender/status")
+def defender_status(request: Request):
+    if (
+        request.headers.get("host") not in {"127.0.0.1:8000", "localhost:8000"}
+        or not request.client
+        or request.client.host not in {"127.0.0.1", "::1"}
+    ):
+        raise HTTPException(403, "Defender status requires the local dashboard.")
+    try:
+        events = recent_scan_events()
+    except (OSError, KeyError) as exc:
+        raise HTTPException(503, "Defender scan history is unavailable.") from exc
+    return JSONResponse(
+        {"windows": sys.platform == "win32", "events": events},
+        headers={"Cache-Control": "no-store"},
+    )

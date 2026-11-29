@@ -404,3 +404,65 @@ th.small {
 .hidden {
     display: none !important;
 }
+
+.defender-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px;
+    margin-bottom: 18px;
+}
+
+.defender-overview {
+    text-align: center;
+}
+
+.defender-wheel {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: min(190px, 100%);
+    aspect-ratio: 1;
+    margin: 16px auto;
+    border-radius: 50%;
+    background: radial-gradient(circle, #172942, #0a1326 70%);
+    box-shadow: 0 0 0 6px #14243b;
+    padding: 24px;
+    text-wrap: balance;
+    font-size: 1.15rem;
+}
+
+.defender-wheel::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 5px solid #458a91;
+    pointer-events: none;
+}
+
+.defender-wheel[data-state="pending"]::before {
+    border-color: #244357;
+    border-top-color: #60a5fa;
+    animation: defender-orbit 1.5s linear infinite;
+}
+
+.defender-wheel[data-state="uncertain"]::before {
+    border-color: #eab85d;
+}
+
+.defender-history li {
+    margin-block: 8px;
+    overflow-wrap: anywhere;
+}
+
+@keyframes defender-orbit {
+    to { transform: rotate(360deg); }
+}
+
+@media (max-width: 680px) {
+    .defender-panel { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .defender-wheel[data-state="pending"]::before { animation: none; }
+}

@@ -1,16 +1,19 @@
 import asyncio
 import json
+import sys
+from uuid import uuid4
 from collections import deque
 from typing import Any, Deque, Dict
 
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from anomaly_scorer import AnomalyScorer
+from defender_handoff import HandoffError, resolve_executable, scan_executable
 from schemas import FlowBatch, FlowFeatures, IngestEvent
 from threat_classifier import ThreatClassifier
 
@@ -61,9 +64,11 @@ def _log_result(
     flow: Dict[str, Any],
     score: float,
     is_suspicious: bool,
+    scan_candidate: bool = False,
 ) -> None:
     item: Dict[str, Any] = {
         "flow": flow,
+        "defender_alert": uuid4().hex if scan_candidate else None,
         "score": score,
         "is_suspicious": is_suspicious,
     }
@@ -230,5 +235,50 @@ def ingest(event: IngestEvent):
         log_item["threat_confidence"] = verdict.confidence
         log_item["threat_reason"] = verdict.reason
 
-    _log_result(log_item, score, is_suspicious)
+    scan_candidate = (
+        sys.platform == "win32"
+        and (is_suspicious or verdict is not None)
+        and event.features["protocol"] == 6
+        and bool(event.meta.src_ip and event.meta.dst_ip)
+    )
+    _log_result(log_item, score, is_suspicious, scan_candidate)
     return payload
+
+
+class ScanTarget(BaseModel):
+    path: str
+    pid: int
+    started: float
+
+
+@app.post("/defender/{alert_id}")
+def defender(request: Request, alert_id: str, confirmation: ScanTarget | None = None):
+    allowed = {"127.0.0.1:8000", "localhost:8000"}
+    host = request.headers.get("host")
+    if (
+        host not in allowed
+        or request.headers.get("origin") != f"http://{host}"
+        or not request.client
+        or request.client.host not in {"127.0.0.1", "::1"}
+    ):
+        raise HTTPException(403, "Defender actions require the local dashboard.")
+
+    alert = next(
+        (result for result in recent_results.copy() if result["defender_alert"] == alert_id),
+        None,
+    )
+    if alert is None:
+        raise HTTPException(404, "This alert is no longer available.")
+
+    try:
+        target = resolve_executable(alert["flow"])
+        if confirmation is None:
+            return target
+        if confirmation.model_dump() != target:
+            raise HTTPException(409, "The local process changed. Review the alert again.")
+        scan_executable(alert_id, target)
+    except HandoffError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(500, "Could not write the Defender audit record.") from exc
+    return {"message": "Defender scan command completed. Check Windows Security for findings."}

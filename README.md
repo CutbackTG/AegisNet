@@ -91,6 +91,19 @@ python pcap_agent.py --interface "INTERFACE_NAME"
 Running `python pcap_agent.py` without arguments lists interfaces and prompts for
 one. Replace `INTERFACE_NAME` with the name shown for your adapter.
 
+## Microsoft Defender handoff
+
+On Windows, eligible TCP alerts show **Review scan** in the loopback dashboard.
+AegisNet matches the alert against a live local connection and asks Windows for
+the owning executable. Review the path and confirm to request a Microsoft
+Defender Antivirus custom scan. The action requires an active Defender
+installation and sufficient Windows permissions. If the connection has closed,
+the executable may no longer be attributable.
+
+Scan requests and command outcomes are recorded locally at
+`%LOCALAPPDATA%\AegisNet\defender-audit.jsonl`. Review findings in Windows
+Security. A completed command is separate from Defender's malware verdict.
+
 ## REST API
 
 Interactive API documentation is available at

@@ -1,0 +1,84 @@
+"""Resolve a local TCP connection and request a Defender custom scan."""
+
+import ipaddress
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from datetime import datetime, timezone
+from threading import Lock
+
+import psutil
+
+
+class HandoffError(Exception):
+    pass
+
+
+scan_lock = Lock()
+
+
+def resolve_executable(flow: dict) -> dict:
+    if sys.platform != "win32":
+        raise HandoffError("Microsoft Defender handoff requires Windows.")
+    try:
+        local = (ipaddress.ip_address(flow["src_ip"]), int(flow["src_port"]))
+        remote = (ipaddress.ip_address(flow["dst_ip"]), int(flow["dst_port"]))
+        matches = {
+            conn.pid for conn in psutil.net_connections(kind="tcp")
+            if conn.pid and conn.laddr and conn.raddr
+            and conn.status == psutil.CONN_ESTABLISHED
+            and (ipaddress.ip_address(conn.laddr.ip), conn.laddr.port) == local
+            and (ipaddress.ip_address(conn.raddr.ip), conn.raddr.port) == remote
+        }
+        if len(matches) != 1:
+            raise HandoffError("No unique live local connection matches this alert.")
+        process = psutil.Process(matches.pop())
+        with process.oneshot():
+            path = Path(process.exe()).resolve(strict=True)
+            started = process.create_time()
+        if not path.is_file() or path.drive.startswith("\\\\") or any(c in str(path) for c in "*?[]"):
+            raise HandoffError("The executable is not a supported local file.")
+        return {"path": str(path), "pid": process.pid, "started": started}
+    except (KeyError, ValueError, OSError, psutil.Error) as exc:
+        raise HandoffError("Could not verify the local executable for this alert.") from exc
+
+
+def _audit(alert_id: str, target: dict, status: str) -> None:
+    directory = Path(os.environ["LOCALAPPDATA"]) / "AegisNet"
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / "defender-audit.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "alert_id": alert_id,
+            **target,
+            "status": status,
+        }) + "\n")
+
+
+def scan_executable(alert_id: str, target: dict) -> None:
+    powershell = (
+        Path(os.environ["SystemRoot"])
+        / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    )
+    with scan_lock:
+        _audit(alert_id, target, "requested")
+        try:
+            subprocess.run(
+                [str(powershell), "-NoProfile", "-NonInteractive", "-Command",
+                 "$ErrorActionPreference = 'Stop'; "
+                 "Start-MpScan -ScanType CustomScan -ScanPath $env:AEGISNET_SCAN_PATH"],
+                env={**os.environ, "AEGISNET_SCAN_PATH": target["path"]},
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=120,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            _audit(alert_id, target, "unconfirmed")
+            raise HandoffError(
+                "Defender did not confirm the scan. Check Windows Security and your permissions."
+            ) from exc
+        _audit(alert_id, target, "command_completed")

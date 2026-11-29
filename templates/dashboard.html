@@ -153,6 +153,7 @@
                                         <th>Pkts</th>
                                         <th>Dur</th>
                                         <th>Proto</th>
+                                        <th>Defender</th>
                                     </tr>
                                 </thead>
                                 <tbody id="feed-body">
@@ -230,10 +231,15 @@
                                         <td class="small">
                                             {{ r.flow.protocol }}
                                         </td>
+                                        <td>
+                                            {% if r.defender_alert %}
+                                            <button type="button" data-defender="{{ r.defender_alert }}">Review scan</button>
+                                            {% endif %}
+                                        </td>
                                     </tr>
                                     {% else %}
                                     <tr>
-                                        <td colspan="10" class="small">
+                                        <td colspan="11" class="small">
                                             No flows scored yet. Start the agent or use the probe panel.
                                         </td>
                                     </tr>
@@ -364,6 +370,7 @@
         <td class="small">${escapeHtml(f.packets ?? "—")}</td>
         <td class="small">${fmt(f.duration, 2)}</td>
         <td class="small">${escapeHtml(f.protocol ?? "—")}</td>
+        <td>${r.defender_alert ? `<button type="button" data-defender="${escapeHtml(r.defender_alert)}">Review scan</button>` : ""}</td>
       </tr>
     `;
             }
@@ -389,6 +396,34 @@
                     scroller.scrollTop = 0;
                 }
             }
+
+            tbody.addEventListener("click", async (event) => {
+                const button = event.target.closest("button[data-defender]");
+                if (!button) return;
+                const endpoint = "/defender/" + encodeURIComponent(button.dataset.defender);
+                button.disabled = true;
+
+                async function post(options) {
+                    const response = await fetch(endpoint, { method: "POST", ...options });
+                    const result = await response.json();
+                    if (!response.ok) throw new Error(result.detail || "Defender request failed.");
+                    return result;
+                }
+
+                try {
+                    const target = await post();
+                    if (!window.confirm("Ask Microsoft Defender to scan this executable?\n\n" + target.path)) return;
+                    const result = await post({
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(target),
+                    });
+                    window.alert(result.message);
+                } catch (error) {
+                    window.alert(error.message);
+                } finally {
+                    button.disabled = false;
+                }
+            });
 
             const es = new EventSource("/live");
 

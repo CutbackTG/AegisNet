@@ -1,21 +1,21 @@
 # AegisNet
 
-AegisNet 0.1.1 is a Windows prototype for passive network monitoring. It flags unusual connections in a live dashboard and can ask Microsoft Defender to scan the local executable associated with an eligible alert.
+AegisNet 0.1.2 is a Windows prototype for passive network monitoring. It flags unusual connections in a live dashboard and can ask Microsoft Defender to scan the local executable associated with an eligible alert.
 
-## Capabilities in 0.1.1
+## Capabilities in 0.1.2
 
 | Capability | What AegisNet does |
 | --- | --- |
 | Live monitoring | Samples established TCP connections and reports process names when available. Per-connection traffic volumes are estimates derived from system-wide counters. The default collector runs without Wireshark, TShark or Npcap. |
 | Optional packet capture | Collects TCP and UDP flow metadata from a selected interface. On Windows this mode requires Npcap. The collector sends flow metadata to the local service without packet payloads. |
 | Anomaly detection | Scores each flow with a bundled PyTorch model trained on sample data. Separate rules can label some patterns and explain why they triggered. |
-| Live dashboard and local API | Shows recent flows, anomaly scores and rule-based alerts. Accepts manual scoring through the dashboard and single or batch requests through the API. |
-| Microsoft Defender handoff | **Review scan** matches an eligible TCP alert to a live local connection and shows the executable path for confirmation. AegisNet logs the scan request and command outcome. Defender reports findings in Windows Security. |
-| Windows installation | The 64-bit installer bundles Python, CPU inference, the demo model and the dashboard. It adds a Start menu shortcut and can upgrade 0.1.0 in place. |
+| Live dashboard and local API | Shows recent flows, anomaly scores and rule-based alerts. Pause the feed to review a row. Accepts manual scoring through the dashboard and single or batch requests through the API. |
+| Microsoft Defender handoff | **Review scan** matches an eligible TCP alert to a live local connection and shows the executable path for confirmation. AegisNet logs the request and command outcome and shows them in the status wheel and recent scan history. Defender reports findings in Windows Security. |
+| Windows installation | The 64-bit installer bundles Python, CPU inference, the demo model and the dashboard. It adds a Start menu shortcut and can upgrade 0.1.1 in place. |
 
 ## Verification and limits
 
-The Windows build upgraded an existing 0.1.0 installation, started the dashboard, confirmed the Defender endpoint was available and scored a sample flow with the bundled model. Endpoint tests used a mocked Defender command. Live collection and a real Defender scan still need verification.
+The Windows build upgraded an existing 0.1.1 installation, started the dashboard, verified that the Defender wheel and scan history endpoint were available and scored a sample flow with the bundled model. Endpoint tests used a mocked Defender command. Live collection and a real Defender scan still need verification.
 
 An unusual score is a lead for investigation. Real-world detection accuracy and false-alert rates are still unknown. The current build is suited to local evaluation. Managed deployment would need authenticated access and testing on representative traffic.
 
@@ -23,8 +23,8 @@ An unusual score is a lead for investigation. Real-world detection accuracy and 
 
 The [Windows installer workflow](https://github.com/CutbackTG/AegisNet/actions/workflows/windows-installer.yml)
 builds `AegisNet-Update-0.1.2-x64.exe`. Download the
-`AegisNet-Update-0.1.2-Windows-x64` artifact from a successful run and extract
-the ZIP. If AegisNet is running, press Ctrl+C in its console before running
+[Windows x64 update ZIP](https://github.com/CutbackTG/AegisNet/actions/runs/46261251983/artifacts/15310322516)
+and extract it. If AegisNet is running, press Ctrl+C in its console before running
 the update. Setup reuses the existing installation directory and Start menu
 shortcut. The same installer can also perform a fresh installation.
 Installation is per user. The bundle includes Python, CPU inference, the

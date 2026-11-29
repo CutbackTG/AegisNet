@@ -9,13 +9,13 @@ AegisNet 0.1.3 is a Windows prototype for passive network monitoring. It flags u
 | Live monitoring | Samples established TCP connections and reports process names when available. Per-connection traffic volumes are estimates derived from system-wide counters. The default collector runs without Wireshark, TShark or Npcap. |
 | Optional packet capture | Collects TCP and UDP flow metadata from a selected interface. On Windows this mode requires Npcap. The collector sends flow metadata to the local service without packet payloads. |
 | Anomaly detection | Scores each flow with a bundled PyTorch model trained on sample data. Separate rules can label some patterns and explain why they triggered. |
-| Live dashboard and local API | Shows recent flows, anomaly scores and rule-based alerts. Pause the feed to review a row. Accepts manual scoring through the dashboard and single or batch requests through the API. |
+| Live dashboard and local API | Groups repeated observations and shows the program, destination IP and port, anomaly score, and reason for a flag. Pause the feed to review a row. Accepts manual scoring through the dashboard and single or batch requests through the API. |
 | Microsoft Defender handoff | **Review scan** matches an eligible TCP alert to a live local connection and shows the executable path for confirmation. AegisNet logs the request and command outcome and shows them in the status wheel and recent scan history. Defender reports findings in Windows Security. |
-| Windows installation | The 64-bit installer bundles Python, CPU inference, the demo model and the dashboard. It adds a Start menu shortcut and can upgrade 0.1.1 in place. |
+| Windows installation | The 64-bit installer bundles Python, CPU inference, the demo model and the dashboard. It adds a Start menu shortcut and can upgrade 0.1.2 in place. |
 
 ## Verification and limits
 
-The Windows build upgraded an existing 0.1.1 installation, started the dashboard, verified that the Defender wheel and scan history endpoint were available and scored a sample flow with the bundled model. Endpoint tests used a mocked Defender command. Live collection and a real Defender scan still need verification.
+The Windows build verified an in-place upgrade from 0.1.2, checked that the dashboard displayed the new connection details and Defender wheel, and scored a sample flow with the bundled model. Synthetic checks covered connection grouping, the dashboard traffic filter, and revised alert rules. Defender error handling was tested with simulated failures. Alert rates on everyday traffic and successful Defender scans on the target PC still need verification.
 
 An unusual score is a lead for investigation. Real-world detection accuracy and false-alert rates are still unknown. The current build is suited to local evaluation. Managed deployment would need authenticated access and testing on representative traffic.
 
@@ -23,8 +23,8 @@ An unusual score is a lead for investigation. Real-world detection accuracy and 
 
 The [Windows installer workflow](https://github.com/CutbackTG/AegisNet/actions/workflows/windows-installer.yml)
 builds `AegisNet-Update-0.1.3-x64.exe`. Download the
-`AegisNet-Update-0.1.3-Windows-x64` artifact from a successful run and extract
-the ZIP. If AegisNet is running, press Ctrl+C in its console before running
+[Windows x64 update ZIP](https://github.com/CutbackTG/AegisNet/actions/runs/46263405198/artifacts/15310809695)
+and extract it. If AegisNet is running, press Ctrl+C in its console before running
 the update. Setup reuses the existing installation directory and Start menu
 shortcut. The same installer can also perform a fresh installation.
 Installation is per user. The bundle includes Python, CPU inference, the
@@ -123,7 +123,9 @@ one. Replace `INTERFACE_NAME` with the name shown for your adapter.
 
 Version 0.1.2 adds a status wheel and recent scan activity above the live feed.
 The wheel reflects AegisNet's local audit log. A finished scan command directs
-you to Windows Security for Defender's findings. Scans require confirmation.
+you to Windows Security for Defender's findings. Scans require confirmation. Version 0.1.3 distinguishes a scan timeout,
+a Defender command error, and a PowerShell launch failure. Error details are
+recorded in the local audit log.
 
 On Windows, eligible TCP alerts show **Review scan** in the loopback dashboard.
 AegisNet matches the alert against a live local connection and asks Windows for
@@ -146,6 +148,7 @@ Interactive API documentation is available at
 | `POST /score` | One flow in a `features` object. |
 | `POST /score_bulk` | Between 1 and 256 flow objects in a `flows` array. |
 | `POST /ingest` | A `features` object and a `meta` object for collector metadata, such as agent ID, IP addresses and timestamp. |
+| `GET /defender/status` | Recent scan audit events for the local status wheel. |
 | `GET /live` | Server-sent events for the dashboard's live feed. |
 
 Example `POST /score` body:

@@ -1,3 +1,4 @@
+from ipaddress import ip_address
 import random
 import socket
 import time
@@ -30,12 +31,21 @@ def _safe_process_name(pid: Optional[int]) -> Optional[str]:
         return None
 
 
+def _is_dashboard_connection(local, remote) -> bool:
+    return (
+        (local.port == 8000 or remote.port == 8000)
+        and ip_address(local.ip).is_loopback
+        and ip_address(remote.ip).is_loopback
+    )
+
+
 def _get_active_tcp_connections():
     # net_connections can be costly; keep it isolated for easy tuning later.
     conns = psutil.net_connections(kind="tcp")
     active = [
         c for c in conns
-        if c.raddr and c.status == psutil.CONN_ESTABLISHED
+        if c.laddr and c.raddr and c.status == psutil.CONN_ESTABLISHED
+        and not _is_dashboard_connection(c.laddr, c.raddr)
     ]
     return active
 
@@ -108,6 +118,7 @@ def collect_and_send() -> None:
                     "src_ip": str(src_ip) if src_ip else None,
                     "dst_ip": str(dst_ip) if dst_ip else None,
                     "process": process_name,
+                    "estimated_counters": True,
                     "timestamp": now,
                 },
                 "features": {

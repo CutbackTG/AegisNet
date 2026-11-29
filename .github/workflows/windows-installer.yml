@@ -49,17 +49,17 @@ jobs:
       - name: Download the previous Windows installer
         uses: actions/download-artifact@v4
         with:
-          name: AegisNet-Update-0.1.1-Windows-x64
-          run-id: 46259178443
+          name: AegisNet-Update-0.1.2-Windows-x64
+          run-id: 46261251983
           github-token: ${{ github.token }}
           path: previous-installer
       - name: Verify the in-place upgrade
         run: |
           $installDir = Join-Path $env:RUNNER_TEMP AegisNet-Test
-          $setup = Start-Process previous-installer\AegisNet-Update-0.1.1-x64.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/DIR=`"$installDir`"" -Wait -PassThru
+          $setup = Start-Process previous-installer\AegisNet-Update-0.1.2-x64.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/DIR=`"$installDir`"" -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Original installer exited with $($setup.ExitCode)" }
           if (!(Test-Path "$installDir\AegisNet.exe")) { throw "Original installation missing" }
-          $update = Start-Process dist\AegisNet-Update-0.1.2-x64.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait -PassThru
+          $update = Start-Process dist\AegisNet-Update-0.1.3-x64.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait -PassThru
           if ($update.ExitCode -ne 0) { throw "Update installer exited with $($update.ExitCode)" }
           $app = Start-Process "$installDir\AegisNet.exe" -ArgumentList "--server-only" -PassThru
           try {
@@ -76,6 +76,7 @@ jobs:
             }
             if (!$ready) { throw "Dashboard did not start" }
             if ($dashboard.Content -notmatch 'id="defender-wheel"') { throw "Defender wheel missing after upgrade" }
+            if ($dashboard.Content -notmatch "Program and destination") { throw "Connection details missing after upgrade" }
             $defender = Invoke-RestMethod http://127.0.0.1:8000/defender/status
             if (!$defender.windows -or $null -eq $defender.events) { throw "Defender status did not respond correctly" }
             $schema = Invoke-RestMethod http://127.0.0.1:8000/openapi.json
@@ -88,6 +89,6 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: AegisNet-Update-0.1.2-Windows-x64
-          path: dist/AegisNet-Update-0.1.2-x64.exe
+          name: AegisNet-Update-0.1.3-Windows-x64
+          path: dist/AegisNet-Update-0.1.3-x64.exe
           if-no-files-found: error

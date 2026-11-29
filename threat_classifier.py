@@ -58,7 +58,8 @@ class ThreatClassifier:
         q.append((now, str(dst_ip), dst_port, bytes_out, packets))
         self._prune(q, now)
 
-        dst_ports = {p for _, _, p, _, _ in q if p > 0}
+        dst_ports = {p for _, h, p, _, _ in q if h == dst_ip and p > 0}
+        estimated = meta.get("estimated_counters", False)
         dst_hosts = {h for _, h, _, _, _ in q if h}
 
         total_bytes_out = sum(b for _, _, _, b, _ in q)
@@ -68,7 +69,7 @@ class ThreatClassifier:
         if len(dst_ports) >= 30 and anomaly_score > 0.03:
             reason = (
                 f"{len(dst_ports)} dst ports in "
-                f"{self.window_s}s from {src_ip}"
+                f"{self.window_s}s from {src_ip} to {dst_ip}"
             )
             return ThreatVerdict(
                 label="Port Scan Suspected",
@@ -77,19 +78,19 @@ class ThreatClassifier:
             )
 
         # 2) Host sweep / lateral movement
-        if len(dst_hosts) >= 20 and anomaly_score > 0.03:
+        if not estimated and len(dst_hosts) >= 20 and anomaly_score > 0.03:
             reason = (
                 f"{len(dst_hosts)} dst hosts in "
                 f"{self.window_s}s from {src_ip}"
             )
             return ThreatVerdict(
-                label="Host Sweep / Lateral Movement",
+                label="Many Destinations Observed",
                 confidence=0.70,
                 reason=reason,
             )
 
         # 3) Data exfiltration
-        if total_bytes_out >= 50_000_000 and anomaly_score > 0.02:
+        if not estimated and total_bytes_out >= 50_000_000 and anomaly_score > 0.02:
             reason = (
                 f"{int(total_bytes_out)} bytes_out in "
                 f"{self.window_s}s from {src_ip}"
@@ -101,7 +102,7 @@ class ThreatClassifier:
             )
 
         # 4) Traffic spike / flood
-        if total_packets >= 50_000 and anomaly_score > 0.02:
+        if not estimated and total_packets >= 50_000 and anomaly_score > 0.02:
             reason = (
                 f"{int(total_packets)} packets in "
                 f"{self.window_s}s from {src_ip}"

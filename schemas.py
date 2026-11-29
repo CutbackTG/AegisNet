@@ -39,6 +39,7 @@ class FlowMeta(BaseModel):
     src_ip: Optional[str] = None
     dst_ip: Optional[str] = None
     process: Optional[str] = None
+    estimated_counters: bool = False
     timestamp: Optional[FiniteFloat] = None  # epoch seconds
 
 

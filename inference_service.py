@@ -229,6 +229,8 @@ def ingest(event: IngestEvent):
         }
 
     log_item: Dict[str, Any] = dict(event.features)
+    log_item["agent_id"] = event.meta.agent_id
+    log_item["estimated_counters"] = event.meta.estimated_counters
 
     if event.meta.src_ip:
         log_item["src_ip"] = event.meta.src_ip

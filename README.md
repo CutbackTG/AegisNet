@@ -1,8 +1,8 @@
 # AegisNet
 
-AegisNet 0.1.2 is a Windows prototype for passive network monitoring. It flags unusual connections in a live dashboard and can ask Microsoft Defender to scan the local executable associated with an eligible alert.
+AegisNet 0.1.3 is a Windows prototype for passive network monitoring. It flags unusual connections in a live dashboard and can ask Microsoft Defender to scan the local executable associated with an eligible alert.
 
-## Capabilities in 0.1.2
+## Capabilities in 0.1.3
 
 | Capability | What AegisNet does |
 | --- | --- |
@@ -22,9 +22,9 @@ An unusual score is a lead for investigation. Real-world detection accuracy and 
 ## Windows installer
 
 The [Windows installer workflow](https://github.com/CutbackTG/AegisNet/actions/workflows/windows-installer.yml)
-builds `AegisNet-Update-0.1.2-x64.exe`. Download the
-[Windows x64 update ZIP](https://github.com/CutbackTG/AegisNet/actions/runs/46261251983/artifacts/15310322516)
-and extract it. If AegisNet is running, press Ctrl+C in its console before running
+builds `AegisNet-Update-0.1.3-x64.exe`. Download the
+`AegisNet-Update-0.1.3-Windows-x64` artifact from a successful run and extract
+the ZIP. If AegisNet is running, press Ctrl+C in its console before running
 the update. Setup reuses the existing installation directory and Start menu
 shortcut. The same installer can also perform a fresh installation.
 Installation is per user. The bundle includes Python, CPU inference, the
@@ -79,6 +79,18 @@ checkpoints you trained or obtained from a trusted source.
 Open the [dashboard](http://127.0.0.1:8000/dashboard) to score a flow manually.
 Alternatively, activate the same environment in a second terminal and run
 `python test_client.py` to send sample single and batch requests.
+
+## Reading the live feed
+
+Version 0.1.3 groups repeated observations of the same connection within the
+latest 64 events. The row shows the latest observation, the reported program,
+destination and port, and the reason for a flag when available. The default
+collector excludes loopback traffic to and from AegisNet's dashboard port.
+
+The default collector marks its traffic counters as estimates. Destination
+fan-out and volume heuristics run on packet-derived observations. A port-scan
+heuristic counts distinct ports on the same destination. The demo model can
+still flag normal traffic.
 
 ## Collect live flows
 

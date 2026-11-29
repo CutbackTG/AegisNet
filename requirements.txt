@@ -5,3 +5,8 @@ fastapi
 uvicorn
 pydantic
 scikit-learn
+jinja2
+python-multipart
+requests
+psutil
+scapy>=2.6,<3

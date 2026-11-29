@@ -20,6 +20,20 @@
         </header>
 
         <main class="main">
+            <section class="card defender-panel" aria-label="Microsoft Defender">
+                <div class="defender-overview">
+                    <div class="card-title">Microsoft Defender</div>
+                    <div class="defender-wheel" id="defender-wheel">
+                        <span id="defender-state" role="status">Checking scan history</span>
+                    </div>
+                    <p id="defender-detail" class="card-subtitle"></p>
+                    <p class="card-subtitle">Manual scans · Review an eligible alert below</p>
+                </div>
+                <div class="defender-history">
+                    <div class="card-title">Recent scan activity</div>
+                    <ul id="defender-history"><li>Loading scan history</li></ul>
+                </div>
+            </section>
             <div class="grid">
                 <!-- Left: input panel -->
                 <section class="card">
@@ -114,7 +128,8 @@
                             </div>
                         </div>
                         <div class="card-subtitle">
-                            <span id="entries-count">{{ results|length }}</span> entries
+                            <span id="entries-count">{{ results|length }}</span> connections
+                            <button type="button" class="btn" id="feed-pause">Pause feed</button>
                         </div>
                     </div>
 
@@ -132,10 +147,10 @@
                             {% endif %}
 
                             <div class="alert-title">
-                                Active alerts: <span id="alerts-count">{{ ns.alerts }}</span>
+                                Flagged connections: <span id="alerts-count">{{ ns.alerts }}</span>
                             </div>
                             <div class="alert-meta">
-                                last <span id="window-count">{{ results|length }}</span> events
+                                last <span id="window-count">{{ results|length }}</span> connections
                             </div>
                         </div>
 
@@ -143,12 +158,12 @@
                             <table>
                                 <thead>
                                     <tr>
+                                        <th>Program and destination</th>
                                         <th>Score</th>
                                         <th>Status</th>
                                         <th>Threat</th>
                                         <th>Conf</th>
                                         <th>Src</th>
-                                        <th>Dst</th>
                                         <th>Bytes</th>
                                         <th>Pkts</th>
                                         <th>Dur</th>
@@ -158,6 +173,15 @@
                                 <tbody id="feed-body">
                                     {% for r in results %}
                                     <tr>
+                                        <td>
+                                            <div>{{ r.flow.get('process') or 'Unknown program' }}</div>
+                                            {% if r.flow.get('dst_ip') %}
+                                            <div>{{ r.flow.dst_ip }} · port {{ r.flow.dst_port | int }}</div>
+                                            {% endif %}
+                                            {% if r.defender_alert %}
+                                            <button type="button" data-defender="{{ r.defender_alert }}">Review scan</button>
+                                            {% endif %}
+                                        </td>
                                         {% set s = r.score %}
                                         <td>
                                             <span class="
@@ -184,13 +208,18 @@
                                       {% else %}threat-low{% endif %}">
                                                 {{ r.flow.threat_label }}
                                             </span>
+                                            {% if r.flow.get('threat_reason') %}
+                                            <div>{{ r.flow.threat_reason }}</div>
+                                            {% endif %}
+                                            {% elif r.is_suspicious %}
+                                            Model score exceeded 0.05
                                             {% else %}
                                             —
                                             {% endif %}
                                         </td>
 
                                         <td class="small">
-                                            {% if r.flow.threat_confidence is not none %}
+                                            {% if r.flow.get('threat_confidence') is not none %}
                                             <span class="conf-pill">
                                                 {{ "%.2f" | format(r.flow.threat_confidence) }}
                                             </span>
@@ -208,15 +237,7 @@
                                         </td>
 
                                         <td class="small">
-                                            {% if r.flow.dst_ip %}
-                                            {{ r.flow.dst_ip }}
-                                            {% else %}
-                                            {{ r.flow.dst_port }}
-                                            {% endif %}
-                                        </td>
-
-                                        <td class="small">
-                                            {{ r.flow.bytes_in }}/{{ r.flow.bytes_out }}
+                                            {{ r.flow.bytes_in }}/{{ r.flow.bytes_out }}{% if r.flow.get('estimated_counters') %} (est.){% endif %}
                                         </td>
 
                                         <td class="small">
@@ -263,6 +284,15 @@
             if (!tbody) return;
 
             let autoscroll = true;
+            let paused = false;
+            let latest = [];
+            const pauseButton = document.getElementById("feed-pause");
+
+            pauseButton.addEventListener("click", () => {
+                paused = !paused;
+                pauseButton.textContent = paused ? "Resume feed" : "Pause feed";
+                if (!paused) setSnapshot(latest);
+            });
 
             function isNearTop() {
                 if (!scroller) return true;
@@ -301,8 +331,7 @@
                 let alerts = 0;
 
                 for (const row of rows) {
-                    const threatCell = row.cells[2];
-                    if (threatCell && threatCell.textContent.trim() !== "—") {
+                    if (row.dataset.flagged === "true") {
                         alerts += 1;
                     }
                 }
@@ -315,7 +344,7 @@
                 }
             }
 
-            function buildRow(r) {
+            function buildRow({ event: r, count }) {
                 const s = Number(r.score || 0);
                 const f = r.flow || {};
                 const suspicious = !!r.is_suspicious;
@@ -345,22 +374,24 @@
                 }
 
                 const src = f.src_ip ? escapeHtml(f.src_ip) : escapeHtml(f.src_port ?? "—");
-                const dst = f.dst_ip ? escapeHtml(f.dst_ip) : escapeHtml(f.dst_port ?? "—");
+                const destination = f.dst_ip ? `<div>${escapeHtml(f.dst_ip)} · port ${escapeHtml(f.dst_port)}</div>` : "";
+                const reason = f.threat_reason || (suspicious ? "Model score exceeded 0.05" : "");
                 const bytes = `${fmt(f.bytes_in, 0)}/${fmt(f.bytes_out, 0)}`;
 
                 return `
-      <tr>
+      <tr data-flagged="${suspicious || Boolean(threatLabel)}">
+        <td><div>${escapeHtml(f.process || "Unknown program")}</div>
+        ${destination}${count > 1 ? `<div>${count} observations</div>` : ""}${r.defender_alert ? `<button type="button" data-defender="${escapeHtml(r.defender_alert)}">Review scan</button>` : ""}</td>
         <td><span class="${scoreClass(s)}">${fmt(s, 6)}</span></td>
         <td>
           <span class="badge-status ${suspicious ? "badge-suspicious" : "badge-ok"}">
             ${suspicious ? "Suspicious" : "Normal"}
           </span>
         </td>
-        <td class="small">${threatChip}</td>
+        <td class="small">${threatChip}${reason ? `<div>${escapeHtml(reason)}</div>` : ""}</td>
         <td class="small">${confPill}</td>
         <td class="small">${src}</td>
-        <td class="small">${dst}</td>
-        <td class="small">${escapeHtml(bytes)}</td>
+        <td class="small">${escapeHtml(bytes)}${f.estimated_counters ? " (est.)" : ""}</td>
         <td class="small">${escapeHtml(f.packets ?? "—")}</td>
         <td class="small">${fmt(f.duration, 2)}</td>
         <td class="small">${escapeHtml(f.protocol ?? "—")}</td>
@@ -368,41 +399,140 @@
     `;
             }
 
+            function groupConnections(items) {
+                const groups = new Map();
+                for (const event of items) {
+                    const f = event.flow;
+                    const key = f.src_ip && f.dst_ip ? JSON.stringify([
+                        f.agent_id, f.process, f.protocol, f.src_ip, f.src_port, f.dst_ip, f.dst_port
+                    ]) : Symbol();
+                    const group = groups.get(key);
+                    if (group) group.count++;
+                    else groups.set(key, { event, count: 1 });
+                }
+                return Array.from(groups.values());
+            }
+
             function setSnapshot(items) {
-                tbody.innerHTML = items.map(buildRow).join("");
-                if (entriesEl) entriesEl.textContent = String(items.length);
+                const groups = groupConnections(items);
+                tbody.innerHTML = groups.map(buildRow).join("");
+                if (entriesEl) entriesEl.textContent = String(groups.length);
                 updateBanner();
                 if (scroller && autoscroll) scroller.scrollTop = 0;
             }
 
-            function addUpdate(item) {
-                tbody.insertAdjacentHTML("afterbegin", buildRow(item));
+            let scanReviewActive = false;
+            tbody.addEventListener("click", async (event) => {
+                const button = event.target.closest("button[data-defender]");
+                if (!button || scanReviewActive) return;
+                scanReviewActive = true;
+                const endpoint = "/defender/" + encodeURIComponent(button.dataset.defender);
+                button.disabled = true;
 
-                while (tbody.rows.length > MAX_ROWS) {
-                    tbody.deleteRow(tbody.rows.length - 1);
+                async function post(options) {
+                    const response = await fetch(endpoint, { method: "POST", ...options });
+                    const result = await response.json();
+                    if (!response.ok) throw new Error(result.detail || "Defender request failed.");
+                    return result;
                 }
 
-                if (entriesEl) entriesEl.textContent = String(tbody.rows.length);
-                updateBanner();
+                try {
+                    const target = await post();
+                    if (!window.confirm("Ask Microsoft Defender to scan this executable?\n\n" + target.path)) return;
+                    const result = await post({
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(target),
+                    });
+                    window.alert(result.message);
+                } catch (error) {
+                    window.alert(error.message);
+                } finally {
+                    button.disabled = false;
+                    scanReviewActive = false;
+                }
+            });
 
-                if (scroller && autoscroll) {
-                    scroller.scrollTop = 0;
+            const wheel = document.getElementById("defender-wheel");
+            const scanState = document.getElementById("defender-state");
+            const scanDetail = document.getElementById("defender-detail");
+            const scanHistory = document.getElementById("defender-history");
+            const statusLabels = new Map([
+                ["requested", "Scan requested"],
+                ["command_completed", "Command finished"],
+                ["unconfirmed", "Outcome unconfirmed"],
+            ]);
+
+            function eventStatus(entry) {
+                if (entry.status === "requested" && Date.now() - Date.parse(entry.timestamp) > 125000) {
+                    return "Outcome unconfirmed";
+                }
+                return statusLabels.get(entry.status) || "Outcome unconfirmed";
+            }
+
+            async function refreshDefender() {
+                try {
+                    const response = await fetch("/defender/status", { cache: "no-store" });
+                    if (!response.ok) throw new Error();
+                    const data = await response.json();
+                    const latestScan = data.events[0];
+                    const label = latestScan ? eventStatus(latestScan) :
+                        (data.windows ? "No scans requested" : "Windows only");
+                    wheel.dataset.state = label === "Scan requested" ? "pending" :
+                        (label === "Outcome unconfirmed" ? "uncertain" : "idle");
+                    scanState.textContent = label;
+                    scanDetail.textContent = latestScan ?
+                        latestScan.file + " · " + new Date(latestScan.timestamp).toLocaleString() : "";
+                    if (latestScan && latestScan.status === "command_completed") {
+                        scanDetail.textContent += " · See Windows Security for findings";
+                    }
+                    scanHistory.replaceChildren();
+                    for (const entry of data.events) {
+                        const row = document.createElement("li");
+                        row.textContent = entry.file + " · " + eventStatus(entry) +
+                            " · " + new Date(entry.timestamp).toLocaleString();
+                        scanHistory.append(row);
+                    }
+                    if (!latestScan) {
+                        const row = document.createElement("li");
+                        row.textContent = "No AegisNet scan activity recorded.";
+                        scanHistory.append(row);
+                    }
+                } catch {
+                    wheel.dataset.state = "uncertain";
+                    scanState.textContent = "History unavailable";
+                    scanDetail.textContent = "";
+                } finally {
+                    window.setTimeout(refreshDefender, 3000);
                 }
             }
 
+            refreshDefender();
+
+            let feedDirty = false;
+            window.setInterval(() => {
+                if (feedDirty && !paused && !scanReviewActive) {
+                    feedDirty = false;
+                    setSnapshot(latest);
+                }
+            }, 750);
             const es = new EventSource("/live");
 
             es.addEventListener("snapshot", (ev) => {
                 try {
                     const items = JSON.parse(ev.data);
-                    if (Array.isArray(items)) setSnapshot(items);
+                    if (Array.isArray(items)) {
+                        latest = items.slice(0, MAX_ROWS);
+                        if (!paused) setSnapshot(latest);
+                    }
                 } catch { }
             });
 
             es.addEventListener("update", (ev) => {
                 try {
                     const item = JSON.parse(ev.data);
-                    addUpdate(item);
+                    latest.unshift(item);
+                    if (latest.length > MAX_ROWS) latest.pop();
+                    feedDirty = true;
                 } catch { }
             });
         })();

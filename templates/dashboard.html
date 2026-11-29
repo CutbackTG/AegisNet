@@ -115,6 +115,7 @@
                         </div>
                         <div class="card-subtitle">
                             <span id="entries-count">{{ results|length }}</span> entries
+                            <button type="button" class="btn" id="feed-pause">Pause feed</button>
                         </div>
                     </div>
 
@@ -143,6 +144,7 @@
                             <table>
                                 <thead>
                                     <tr>
+                                        <th>Defender</th>
                                         <th>Score</th>
                                         <th>Status</th>
                                         <th>Threat</th>
@@ -153,12 +155,16 @@
                                         <th>Pkts</th>
                                         <th>Dur</th>
                                         <th>Proto</th>
-                                        <th>Defender</th>
                                     </tr>
                                 </thead>
                                 <tbody id="feed-body">
                                     {% for r in results %}
                                     <tr>
+                                        <td>
+                                            {% if r.defender_alert %}
+                                            <button type="button" data-defender="{{ r.defender_alert }}">Review scan</button>
+                                            {% endif %}
+                                        </td>
                                         {% set s = r.score %}
                                         <td>
                                             <span class="
@@ -231,11 +237,6 @@
                                         <td class="small">
                                             {{ r.flow.protocol }}
                                         </td>
-                                        <td>
-                                            {% if r.defender_alert %}
-                                            <button type="button" data-defender="{{ r.defender_alert }}">Review scan</button>
-                                            {% endif %}
-                                        </td>
                                     </tr>
                                     {% else %}
                                     <tr>
@@ -269,6 +270,15 @@
             if (!tbody) return;
 
             let autoscroll = true;
+            let paused = false;
+            let latest = [];
+            const pauseButton = document.getElementById("feed-pause");
+
+            pauseButton.addEventListener("click", () => {
+                paused = !paused;
+                pauseButton.textContent = paused ? "Resume feed" : "Pause feed";
+                if (!paused) setSnapshot(latest);
+            });
 
             function isNearTop() {
                 if (!scroller) return true;
@@ -307,7 +317,7 @@
                 let alerts = 0;
 
                 for (const row of rows) {
-                    const threatCell = row.cells[2];
+                    const threatCell = row.cells[3];
                     if (threatCell && threatCell.textContent.trim() !== "—") {
                         alerts += 1;
                     }
@@ -356,6 +366,7 @@
 
                 return `
       <tr>
+        <td>${r.defender_alert ? `<button type="button" data-defender="${escapeHtml(r.defender_alert)}">Review scan</button>` : ""}</td>
         <td><span class="${scoreClass(s)}">${fmt(s, 6)}</span></td>
         <td>
           <span class="badge-status ${suspicious ? "badge-suspicious" : "badge-ok"}">
@@ -370,7 +381,6 @@
         <td class="small">${escapeHtml(f.packets ?? "—")}</td>
         <td class="small">${fmt(f.duration, 2)}</td>
         <td class="small">${escapeHtml(f.protocol ?? "—")}</td>
-        <td>${r.defender_alert ? `<button type="button" data-defender="${escapeHtml(r.defender_alert)}">Review scan</button>` : ""}</td>
       </tr>
     `;
             }
@@ -430,14 +440,19 @@
             es.addEventListener("snapshot", (ev) => {
                 try {
                     const items = JSON.parse(ev.data);
-                    if (Array.isArray(items)) setSnapshot(items);
+                    if (Array.isArray(items)) {
+                        latest = items.slice(0, MAX_ROWS);
+                        if (!paused) setSnapshot(latest);
+                    }
                 } catch { }
             });
 
             es.addEventListener("update", (ev) => {
                 try {
                     const item = JSON.parse(ev.data);
-                    addUpdate(item);
+                    latest.unshift(item);
+                    if (latest.length > MAX_ROWS) latest.pop();
+                    if (!paused) addUpdate(item);
                 } catch { }
             });
         })();

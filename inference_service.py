@@ -1,6 +1,7 @@
 import asyncio
 import json
 import sys
+from time import monotonic
 from uuid import uuid4
 from collections import deque
 from typing import Any, Deque, Dict
@@ -29,6 +30,8 @@ scorer: AnomalyScorer | None = None
 threats = ThreatClassifier(window_s=30)
 
 MAX_RECENT = 64
+DEFENDER_REVIEW_SECONDS = 120
+defender_candidates: Deque[tuple[float, Dict[str, Any]]] = deque(maxlen=4096)
 recent_results: Deque[Dict[str, Any]] = deque(maxlen=MAX_RECENT)
 
 # ---- Live feed streaming (SSE) ----
@@ -75,6 +78,8 @@ def _log_result(
         "is_suspicious": is_suspicious,
     }
 
+    if scan_candidate:
+        defender_candidates.appendleft((monotonic(), item))
     recent_results.appendleft(item)
     _publish(item)
 
@@ -265,8 +270,12 @@ def defender(request: Request, alert_id: str, confirmation: ScanTarget | None = 
     ):
         raise HTTPException(403, "Defender actions require the local dashboard.")
 
+    cutoff = monotonic() - DEFENDER_REVIEW_SECONDS
     alert = next(
-        (result for result in recent_results.copy() if result["defender_alert"] == alert_id),
+        (
+            result for created, result in defender_candidates.copy()
+            if created >= cutoff and result["defender_alert"] == alert_id
+        ),
         None,
     )
     if alert is None:

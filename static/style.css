@@ -398,7 +398,7 @@ th.small {
 
 .table-wrapper {
     max-height: 520px;   /* pick what looks good */
-    overflow-y: auto;
+    overflow: auto;
 }
 
 .hidden {

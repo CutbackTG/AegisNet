@@ -9,8 +9,11 @@ a signal for an analyst to investigate.
 ## Windows installer
 
 The [Windows installer workflow](https://github.com/CutbackTG/AegisNet/actions/workflows/windows-installer.yml)
-builds `AegisNet-Setup-x64.exe`. Download the `AegisNet-Windows-x64`
-artifact from a successful run, extract the ZIP and run the installer.
+builds `AegisNet-Update-0.1.1-x64.exe`. Download the
+`AegisNet-Update-0.1.1-Windows-x64` artifact from a successful run and extract
+the ZIP. If AegisNet is running, press Ctrl+C in its console before running
+the update. Setup reuses the existing installation directory and Start menu
+shortcut. The same installer can also perform a fresh installation.
 Installation is per user. The bundle includes Python, CPU inference, the
 dashboard and a demo model trained on the sample data.
 

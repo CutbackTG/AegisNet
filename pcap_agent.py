@@ -1,9 +1,9 @@
+import argparse
 import socket
 import time
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
-import pyshark
 import requests
 
 
@@ -39,42 +39,33 @@ class FlowAgg:
 FlowKey = Tuple[str, str, int, int, int]
 
 
-def _packet_len(pkt) -> int:
-    try:
-        return int(pkt.length)
-    except Exception:
-        try:
-            return int(pkt.frame_info.len)
-        except Exception:
-            return 0
+def _extract_5tuple(packet) -> Optional[FlowKey]:
+    from scapy.layers.inet import IP, TCP, UDP
+    from scapy.layers.inet6 import IPv6, IPv6ExtHdrFragment, _IPv6ExtHdr
 
-
-def _extract_5tuple(pkt) -> Optional[FlowKey]:
-    try:
-        if hasattr(pkt, "ip"):
-            src_ip = pkt.ip.src
-            dst_ip = pkt.ip.dst
-        elif hasattr(pkt, "ipv6"):
-            src_ip = pkt.ipv6.src
-            dst_ip = pkt.ipv6.dst
-        else:
-            return None
-
-        if hasattr(pkt, "tcp"):
-            proto = 6
-            src_port = int(pkt.tcp.srcport)
-            dst_port = int(pkt.tcp.dstport)
-        elif hasattr(pkt, "udp"):
-            proto = 17
-            src_port = int(pkt.udp.srcport)
-            dst_port = int(pkt.udp.dstport)
-        else:
-            return None
-
-        return (src_ip, dst_ip, src_port, dst_port, proto)
-
-    except Exception:
+    # Use the outer IP header, skipping encapsulated flows and noninitial fragments.
+    ip = packet
+    while not isinstance(ip, (IP, IPv6)) and ip.payload:
+        ip = ip.payload
+    if not isinstance(ip, (IP, IPv6)):
         return None
+
+    if isinstance(ip, IP) and ip.frag:
+        return None
+
+    transport = ip.payload
+    while isinstance(transport, _IPv6ExtHdr):
+        if isinstance(transport, IPv6ExtHdrFragment) and transport.offset:
+            return None
+        transport = transport.payload
+    if isinstance(transport, TCP):
+        protocol = 6
+    elif isinstance(transport, UDP):
+        protocol = 17
+    else:
+        return None
+
+    return (ip.src, ip.dst, transport.sport, transport.dport, protocol)
 
 
 def _flush(
@@ -141,86 +132,71 @@ def _flush(
     )
 
 
-def run_capture(interface: str, bpf: str = "tcp or udp") -> None:
+def run_capture(interface: str) -> None:
+    from scapy.all import sniff
+
     agent_id = _hostname()
-    session = requests.Session()
-
     flows: Dict[FlowKey, FlowAgg] = {}
-    last_flush = time.time()
+    last_flush = time.monotonic()
 
-    print(f"[PCAP Agent] agent_id={agent_id}")
-    print(f"[PCAP Agent] interface={interface}")
-    print(f"[PCAP Agent] filter={bpf}")
-    print(f"[PCAP Agent] sending to {API_URL}")
-    print("[PCAP Agent] starting capture (Ctrl+C to stop)")
+    print(f"[PCAP Agent] agent_id={agent_id} interface={interface}")
+    print(f"[PCAP Agent] capturing TCP/UDP metadata for {API_URL} (Ctrl+C to stop)")
 
-    capture = pyshark.LiveCapture(
-        interface=interface,
-        bpf_filter=bpf,
-    )
-
-    try:
-        for pkt in capture.sniff_continuously():
-            now = time.time()
-            key = _extract_5tuple(pkt)
-
+    with requests.Session() as session:
+        def record_packet(packet) -> None:
+            nonlocal last_flush
+            key = _extract_5tuple(packet)
             if key is None:
-                continue
+                return
 
-            plen = _packet_len(pkt)
-            src_ip, dst_ip, src_port, dst_port, proto = key
-
+            now = time.time()
+            src_ip, dst_ip, src_port, dst_port, protocol = key
             agg = flows.get(key)
             if agg is None:
                 agg = FlowAgg(
                     first_ts=now,
                     last_ts=now,
-                    proto=float(proto),
+                    proto=float(protocol),
                     src_port=float(src_port),
                     dst_port=float(dst_port),
-                    src_ip=str(src_ip),
-                    dst_ip=str(dst_ip),
+                    src_ip=src_ip,
+                    dst_ip=dst_ip,
                 )
                 flows[key] = agg
-            else:
-                agg.last_ts = now
 
+            agg.last_ts = now
             agg.packets += 1.0
-            agg.bytes_out += float(plen)
+            agg.bytes_out += float(packet.wirelen or len(packet))
 
-            if now - last_flush >= FLUSH_INTERVAL:
-                _flush(
-                    flows=flows,
-                    session=session,
-                    agent_id=agent_id,
-                    now=now,
-                )
-                last_flush = now
+            if time.monotonic() - last_flush >= FLUSH_INTERVAL:
+                _flush(flows, session, agent_id, now)
+                last_flush = time.monotonic()
 
-    except KeyboardInterrupt:
-        print("\n[PCAP Agent] stopping")
-
-    finally:
-        try:
-            capture.close()
-        except Exception:
-            pass
+        # Filter in Python so native Linux capture has no BPF compiler dependency.
+        sniff(iface=interface, store=False, promisc=False, prn=record_packet)
 
 
 def main() -> None:
-    print("[PCAP Agent] available interfaces:")
-    for iface in pyshark.tshark.tshark.get_tshark_interfaces():
-        print(" -", iface)
+    parser = argparse.ArgumentParser(description="Capture TCP/UDP flow metadata")
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--list-interfaces", action="store_true")
+    options.add_argument("--interface", help="Capture interface name")
+    args = parser.parse_args()
 
-    interface = input(
-        "\nPaste interface name from list above:\n> "
-    ).strip()
+    try:
+        if not args.interface:
+            from scapy.all import conf
 
-    if not interface:
-        print("No interface provided. Exiting.")
-        return
+            conf.ifaces.show()
+            if args.list_interfaces:
+                return
+            args.interface = input("Capture interface name: ").strip()
+            if not args.interface:
+                return
 
-    run_capture(interface=interface)
+        run_capture(args.interface)
+    except (OSError, RuntimeError, ValueError) as exc:
+        parser.exit(1, f"Capture failed: {exc}\n")
 
 
 if __name__ == "__main__":

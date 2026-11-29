@@ -183,7 +183,22 @@ you trained or obtained from a trusted source.
 The connection-table collector estimates per-connection traffic by
 distributing host-wide counters across sampled connections. Treat its
 traffic volumes as estimates when evaluating scoring and alert quality.
-The optional packet capture collector also requires PyShark and TShark.
+### Packet capture
+
+The packet collector captures passively in-process with Scapy. It reads
+TCP/UDP headers and sends flow metadata to the local API. It requires no
+Wireshark, TShark, PyShark or external capture executable.
+
+```bash
+python pcap_agent.py --list-interfaces
+python pcap_agent.py --interface INTERFACE_NAME
+```
+
+With no arguments the collector lists interfaces and prompts for one.
+Linux uses native packet sockets and requires packet capture permissions.
+Windows packet capture requires the Npcap driver. For driver-free Windows
+monitoring use `python flow_agent.py`, which samples OS connection tables
+and estimates traffic volumes from host-wide counters.
 
 Before a sensitive-network pilot, establish sensor and operator identity,
 encrypted transport, durable audit records, and an offline installation

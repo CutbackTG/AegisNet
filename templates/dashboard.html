@@ -158,7 +158,7 @@
                             <table>
                                 <thead>
                                     <tr>
-                                        <th>Defender</th>
+                                        <th>Local program</th>
                                         <th>Score</th>
                                         <th>Status</th>
                                         <th>Threat</th>
@@ -175,6 +175,7 @@
                                     {% for r in results %}
                                     <tr>
                                         <td>
+                                            <div>{{ r.flow.get('process') or 'Unknown program' }}</div>
                                             {% if r.defender_alert %}
                                             <button type="button" data-defender="{{ r.defender_alert }}">Review scan</button>
                                             {% endif %}
@@ -380,7 +381,7 @@
 
                 return `
       <tr>
-        <td>${r.defender_alert ? `<button type="button" data-defender="${escapeHtml(r.defender_alert)}">Review scan</button>` : ""}</td>
+        <td><div>${escapeHtml(f.process || "Unknown program")}</div>${r.defender_alert ? `<button type="button" data-defender="${escapeHtml(r.defender_alert)}">Review scan</button>` : ""}</td>
         <td><span class="${scoreClass(s)}">${fmt(s, 6)}</span></td>
         <td>
           <span class="badge-status ${suspicious ? "badge-suspicious" : "badge-ok"}">

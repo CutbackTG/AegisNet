@@ -14,10 +14,12 @@ from pydantic import BaseModel, ValidationError
 
 from anomaly_scorer import AnomalyScorer
 from defender_handoff import HandoffError, resolve_executable, scan_executable
+from request_limits import RequestLimits
 from schemas import FlowBatch, FlowFeatures, IngestEvent
 from threat_classifier import ThreatClassifier
 
 app = FastAPI(title="AegisNet Anomaly Scoring API")
+app.add_middleware(RequestLimits)
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")

@@ -153,6 +153,14 @@ zero and 10¹². Ports must be integers from 0 to 65535 and IP protocol numbers
 must be integers from 0 to 255. Invalid input returns HTTP 422 before scoring.
 The current prototype marks scores above `0.05` as suspicious.
 
+## API resource limits
+
+The local service accepts up to eight simultaneous write requests and eight
+live dashboard streams per server process. Write requests have a 256 KiB body
+limit and five seconds to upload the body. Requests beyond available capacity
+receive HTTP 429 with a retry hint. Oversized or slow uploads receive HTTP 413
+or 408 respectively.
+
 ## Evaluation scope
 
 Run the prototype on loopback with synthetic or authorised telemetry. Access to

@@ -190,7 +190,7 @@
                                         </td>
 
                                         <td class="small">
-                                            {% if r.flow.threat_confidence is not none %}
+                                            {% if r.flow.get('threat_confidence') is not none %}
                                             <span class="conf-pill">
                                                 {{ "%.2f" | format(r.flow.threat_confidence) }}
                                             </span>

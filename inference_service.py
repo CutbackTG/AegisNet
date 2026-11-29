@@ -1,16 +1,17 @@
 import asyncio
 import json
 from collections import deque
-from typing import Any, Deque, Dict, List
+from typing import Any, Deque, Dict
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import ValidationError
 
 from anomaly_scorer import AnomalyScorer
-from schemas import IngestEvent
+from schemas import FlowBatch, FlowFeatures, IngestEvent
 from threat_classifier import ThreatClassifier
 
 app = FastAPI(title="AegisNet Anomaly Scoring API")
@@ -29,12 +30,13 @@ recent_results: Deque[Dict[str, Any]] = deque(maxlen=MAX_RECENT)
 _subscribers: set[asyncio.Queue] = set()
 
 
-class FlowFeatures(BaseModel):
-    features: Dict[str, float]
-
-
-class FlowBatch(BaseModel):
-    flows: List[Dict[str, float]]
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+    errors = [
+        {"loc": error["loc"], "msg": error["msg"], "type": error["type"]}
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 @app.on_event("startup")
@@ -87,7 +89,7 @@ def dashboard(request: Request) -> HTMLResponse:
         "last_is_suspicious": last["is_suspicious"] if last else None,
         "last_flow": last["flow"] if last else None,
     }
-    return templates.TemplateResponse("dashboard.html", context)
+    return templates.TemplateResponse(request=request, name="dashboard.html", context=context)
 
 
 @app.get("/live")
@@ -123,15 +125,18 @@ async def ui_score(
 ) -> HTMLResponse:
     assert scorer is not None
 
-    flow = {
-        "bytes_in": float(bytes_in),
-        "bytes_out": float(bytes_out),
-        "packets": float(packets),
-        "duration": float(duration),
-        "src_port": float(src_port),
-        "dst_port": float(dst_port),
-        "protocol": float(protocol),
-    }
+    try:
+        flow = FlowFeatures(features={
+            "bytes_in": bytes_in,
+            "bytes_out": bytes_out,
+            "packets": packets,
+            "duration": duration,
+            "src_port": src_port,
+            "dst_port": dst_port,
+            "protocol": protocol,
+        }).features
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
 
     score = scorer.score(flow)
     is_suspicious = score > 0.05
@@ -147,7 +152,7 @@ async def ui_score(
         "last_is_suspicious": is_suspicious,
         "last_flow": flow,
     }
-    return templates.TemplateResponse("dashboard.html", context)
+    return templates.TemplateResponse(request=request, name="dashboard.html", context=context)
 
 
 @app.post("/score")

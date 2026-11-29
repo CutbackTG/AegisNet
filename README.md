@@ -165,17 +165,31 @@ Feature set
 Dashboard layout
 Flow agent behaviour
 
-## Security Notice
+## Input validation
 
-AegisNet is currently a prototype.
-Before production use, add:
+`/ingest`, `/score`, `/score_bulk` and the dashboard form use the same
+seven required model inputs. Values must be finite and between 0 and
+10¹². Ports must be integers from 0 to 65535 and protocol numbers must
+be integers from 0 to 255. Batch requests accept 1–256 flow records.
+Invalid input returns HTTP 422 before scoring.
 
-## Authentication
+## Evaluation scope
 
-TLS
-Logging & audit trails
-Replay protection
-Robust error handling
+AegisNet is a local prototype for passive monitoring. Keep the service on
+loopback and use synthetic or authorised telemetry. The dashboard and
+ingest API currently have no authentication. Use only model checkpoints
+you trained or obtained from a trusted source.
+
+The connection-table collector estimates per-connection traffic by
+distributing host-wide counters across sampled connections. Treat its
+traffic volumes as estimates when evaluating scoring and alert quality.
+The optional packet capture collector also requires PyShark and TShark.
+
+Before a sensitive-network pilot, establish sensor and operator identity,
+encrypted transport, durable audit records, and an offline installation
+procedure. Set detection targets on representative benign traffic and
+labelled anomaly cases. Record false alerts per hour, detection recall,
+and ingestion-to-alert latency on a repeatable evaluation dataset.
 
 ## Contributing
 
